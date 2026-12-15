@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {NoltbookDocumentStore} from '../src/noltbook-document-store';
@@ -12,6 +12,38 @@ function fixture(run: (store: NoltbookDocumentStore) => void) {
   const directory = mkdtempSync(join(tmpdir(), 'readymade-document-'));
   try {run(new NoltbookDocumentStore(directory));} finally {rmSync(directory, {recursive: true, force: true});}
 }
+test('sidebar keeps each ship’s local edits and pending save separate without copying document bodies', t => fixture(store => {
+  const first = store.open(snapshot, false, 'Plan');
+  store.save(first.id, 'sent'); store.begin(first.id, documentSaveIntent(snapshot, 'sent', 15));
+  store.save(first.id, 'typed after sending'); store.observe(first.id, {...snapshot, body: 'remote', revision: 2});
+  const other = store.open({...snapshot, origin: 'https://bud.example', peer: '~bud', canEdit: false}, false, 'Plan');
+  const before = store.list();
+  const stringify = t.mock.method(JSON, 'stringify');
+  const rows = store.summaries();
+  stringify.mock.restore();
+  assert.equal(stringify.mock.callCount(), 0);
+  assert.deepEqual(rows, [
+    {id: first.id, title: 'Plan', revision: 1, edited: true, pending: true},
+    {id: other.id, title: 'Plan', revision: 1, edited: false, pending: false}
+  ]);
+  Object.assign(rows[0], {id: other.id, pending: false});
+  assert.deepEqual(store.list(), before);
+  assert.throws(() => documentSaveIntent(store.get(other.id).snapshot, 'change', 16));
+  assert.throws(() => store.rebase(first.id), /pending/);
+  store.save(other.id, 'private edits');
+  assert.equal(store.summaries()[1].edited, true);
+  store.save(other.id, snapshot.body);
+  assert.equal(store.summaries()[1].edited, false);
+  assert.equal(store.get(first.id).body, 'typed after sending');
+}));
+test('sidebar can read a legacy journal without a title and leaves its bytes intact', () => fixture(store => {
+  const row = store.open(snapshot), file = join(store.directory, row.id + '.json');
+  const legacy = JSON.parse(readFileSync(file, 'utf8')); delete legacy.title;
+  const bytes = JSON.stringify(legacy); writeFileSync(file, bytes);
+  const restored = new NoltbookDocumentStore(store.directory);
+  assert.deepEqual(restored.summaries(), [{id: row.id, title: snapshot.noteId, revision: 1, edited: false, pending: false}]);
+  assert.equal(readFileSync(file, 'utf8'), bytes);
+}));
 test('remote revisions preserve local edits and pending intent through restart', () => fixture(store => {
   const row = store.open(snapshot); store.save(row.id, 'mine 🌙\n');
   const pending = documentSaveIntent(snapshot, 'mine 🌙\n', 1); store.begin(row.id, pending);

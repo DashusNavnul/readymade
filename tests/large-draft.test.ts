@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync} from 'node:fs';
+import {mkdtempSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {DraftStore} from '../src/draft-store';
 import {snapshotFrom} from '../src/source-store';
 import type {CodingSnapshot} from '../src/protocol';
 
-test('large draft freezes a bounded patch and reopens unknown intent without replay', async () => {
+test('large draft freezes a bounded patch and reopens unknown intent without replay', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'readymade-large-draft-'));
   const source = {id: '0x1', owner: '~zod', desk: 'work', number: 1, root: '0v1', commit: '0v2'};
   const text = 'original line\n'.repeat(6000);
@@ -25,6 +25,19 @@ test('large draft freezes a bounded patch and reopens unknown intent without rep
   const reopened = new DraftStore(directory), retained = reopened.get(draft.id);
   assert.equal(retained.pending?.text, text + 'new\n'); assert.equal(retained.text, text + 'later\n');
   assert.equal(retained.pending?.phase, 'unknown');
+  // An editor change reads these records on every keystroke. No file body should enter the JSON encoder.
+  const file = join(directory, draft.id + '.json'), before = readFileSync(file), saved = JSON.parse(before.toString());
+  const stringify = t.mock.method(JSON, 'stringify');
+  const listed = reopened.list()[0], fetched = reopened.get(draft.uri);
+  stringify.mock.restore();
+  assert.ok(stringify.mock.calls.every(call => !String(call.result).includes('original line')));
+  for (const copy of [listed, fetched]) {
+    assert.deepEqual(copy, saved);
+    copy.text = 'changed'; copy.pending!.text = 'changed'; copy.pending!.phase = 'refused';
+    Object.assign(copy.snapshot, {text: 'changed'}); Object.assign(copy.snapshot.source, {number: 999});
+  }
+  assert.deepEqual(reopened.get(draft.id), saved);
+  assert.deepEqual(readFileSync(file), before);
   await assert.rejects(reopened.prepare(draft.id, client), /retained/); assert.equal(posts, 1);
 });
 

@@ -290,7 +290,7 @@ export class NoltbookDocumentsView implements vscode.FileSystemProvider, vscode.
     return [{id: 'shared-documents', label: 'Shared Documents', icon: 'notebook', tooltip: this.notice, children: [
       {label: 'Open Shared Document…', command: {command: 'readymade.openDocument', title: 'Open Shared Document'}},
       {label: this.busy ? 'Document operation in progress…' : this.notice},
-      ...this.store.list().map(row => ({label: row.title || 'Untitled document', description: row.pending ? 'Save outcome pending' : row.body !== row.snapshot.body ? 'Local edits' : `Revision ${row.snapshot.revision}`, children: [
+      ...this.store.summaries().map(row => ({label: row.title || 'Untitled document', description: row.pending ? 'Save outcome pending' : row.edited ? 'Local edits' : `Revision ${row.revision}`, children: [
         {label: 'Open My Copy', command: {command: 'readymade.openDocument', title: 'Open My Copy', arguments: [row.id]}},
         ...[['Open in Noltbook', 'openDocumentInNoltbook'], ['Publish Document', 'publishDocument'], ['Check Shared Version', 'checkDocument'], ['Compare with Shared Version', 'compareDocument'], ['Reconcile Shared Document…', 'reconcileDocument'], ['Version History', 'documentHistory'], ['Restore Document Version…', 'restoreDocumentVersion']].map(([label, command]) => ({label, command: {command: 'readymade.' + command, title: label, arguments: [row.id]}}))]}))]}];
   }

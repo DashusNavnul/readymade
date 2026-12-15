@@ -24,6 +24,15 @@ export interface BundleDraftRecord {
 type Stored = Saved | BundleDraftRecord;
 type CandidateClient = Pick<ShipClient, 'origin' | 'snapshot' | 'codingTool'> & {assertIdle?(): void};
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
+// Changes reads every draft as the user types. Detach all metadata but reuse the immutable file strings.
+function copyDraftForRead(row: Saved): Saved {
+  const copy = clone({...row, text: '', snapshot: {...row.snapshot, text: ''},
+    pending: row.pending && {...row.pending, text: '', input: ''}});
+  copy.text = row.text;
+  copy.snapshot.text = row.snapshot.text;
+  if (copy.pending && row.pending) { copy.pending.text = row.pending.text; copy.pending.input = row.pending.input; }
+  return copy;
+}
 function editable(text: string): boolean { return validUnicode(text) && !/[\x00-\x08\x0b-\x1f\x7f-\x9f]/u.test(text); }
 function uid(): number | undefined { return process.getuid?.(); }
 function present(file: string): boolean {
@@ -134,8 +143,8 @@ export class DraftStore {
     return key;
   }
   private current(id: string): Saved { const row = this.records.get(this.key(id)); if (!row) throw new Error('Private draft not found.'); return row; }
-  list(): readonly DraftRecord[] { return [...this.records.values()].map(row => clone(row)); }
-  get(id: string): DraftRecord { return clone(this.current(id)); }
+  list(): readonly DraftRecord[] { return [...this.records.values()].map(copyDraftForRead); }
+  get(id: string): DraftRecord { return copyDraftForRead(this.current(id)); }
   create(value: SourceSnapshot): DraftRecord {
     const snapshot = snapshotFrom(value), id = digest(snapshot.uri), existing = this.records.get(id);
     if (existing) { if (existing.snapshot.uri !== snapshot.uri || existing.snapshot.text !== snapshot.text) throw new Error('Source identity conflict.'); return clone(existing); }

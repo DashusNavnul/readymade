@@ -66,6 +66,11 @@ export class NoltbookDocumentStore {
     }
   }
   list(): readonly DocumentDraft[] {return [...this.records.values()].map(copy);}
+  /** The sidebar refreshes on every edit. Keep document bodies and history out of its rows. */
+  summaries(): readonly {id: string; title: string; revision: number; edited: boolean; pending: boolean}[] {
+    return Array.from(this.records.values(), ({id, title, snapshot, body, pending}) =>
+      ({id, title, revision: snapshot.revision, edited: body !== snapshot.body, pending: !!pending}));
+  }
   get(id: string): DocumentDraft {const row = this.records.get(id); if (!row) throw new Error('Unknown document draft.'); return copy(row);}
   open(value: DocumentSnapshot, preserveLocal = false, title?: string): DocumentDraft {
     const s = snapshot(value), id = identity(s);
